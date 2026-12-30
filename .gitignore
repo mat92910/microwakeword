@@ -1,0 +1,6 @@
+venv/
+clips/
+features/
+dl/
+trained/
+*.wav
