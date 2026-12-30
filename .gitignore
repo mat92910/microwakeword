@@ -4,3 +4,10 @@ features/
 dl/
 trained/
 *.wav
+bank/
+eval/
+features2/
+runs/
+neg/
+noise/
+logs/

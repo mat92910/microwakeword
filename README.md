@@ -5,6 +5,7 @@ Wake words for ESPHome voice satellites, and the scripts that made them.
 | Model | Phrase | For |
 |---|---|---|
 | [`models/ok_glados`](models/ok_glados) | OK GLaDOS | ESPHome `micro_wake_word` |
+| [`models/hey_glados`](models/hey_glados) | Hey GLaDOS | ESPHome `micro_wake_word` |
 | [`models/openwakeword/hey_glados`](models/openwakeword/hey_glados) | Hey GLaDOS | openWakeWord, on a server. Not for ESPHome |
 
 ## Use it
@@ -14,56 +15,52 @@ micro_wake_word:
   models:
     - model: github://mat92910/microwakeword/models/ok_glados/ok_glados.json@main
       id: ok_glados
+    - model: github://mat92910/microwakeword/models/hey_glados/hey_glados.json@main
+      id: hey_glados
 ```
 
 ## How good is it?
 
-Tested on 42 synthetic voices (US, Indian and other non-native accents), 5.4 hours of read speech
-(LibriSpeech dev-clean) and 1.4 hours of household sound (AudioSet). None of it was used for training.
-Each model is tested on its own phrase, 378 clips per column. Expect a few points of variation between runs.
+Compared with the official "Okay Nabu" models, each on its own phrase. 252 clips per column from 42 synthetic voices
+(US, Indian and other non-native accents), 31.1 hours of read speech (LibriSpeech) and 7.2 hours of household sound (AudioSet).
+The cutoffs were chosen on other recordings, and this speech and noise was used once, for this table.
 
-| Model | Cutoff | Heard: quiet | Noisy (10 dB) | Very noisy (3 dB) | Command straight after | False wakes per hour: speech | Household |
-|---|---|---|---|---|---|---|---|
-| **OK GLaDOS** (this one) | 0.97 | 89% | 69% | 50% | 80% | 1.3 | 0 |
-| Hey GLaDOS (openWakeWord) | 0.50 | 58% | 19% | 11% | 67% | 0.4 | 0 |
-| [Okay GLaDOS by JoeyG1973](https://github.com/JoeyG1973/okay_glados_mww) | 0.90 | 99% | 70% | 41% | 98% | 31.7 | 2.9 |
-| Okay Nabu (official) | 0.85 | 97% | 31% | 11% | 98% | 0.2 | 0 |
+| Model | Cutoff | Heard: quiet | Noisy (10 dB) | Very noisy (3 dB) | Command straight after | Command in noise | False wakes: speech, 31.1 h | Household, 7.2 h |
+|---|---|---|---|---|---|---|---|---|
+| **OK GLaDOS** | 0.95 | 96% | 86% | 68% | 89% | 81% | 0 | 0 |
+| **Hey GLaDOS** | 0.95 | 96% | 75% | 53% | 88% | 69% | 2 | 0 |
+| Okay Nabu (20241226.3, used by Voice PE) | 0.85 | 95% | 33% | 15% | 86% | 27% | 3 | 0 |
+| Okay Nabu (ESPHome model repository) | 0.97 | 85% | 44% | 18% | 80% | 42% | 0 | 0 |
+| Previous OK GLaDOS from this repository | 0.97 | 91% | 74% | 48% | 81% | 64% | 9 | 2 |
 
-- Copes with noise much better than Okay Nabu, but wakes by mistake more often when people talk.
-- It can miss the phrase when a command follows with no pause at all.
-- Not tested on real voices in these numbers.
-
-Other cutoffs, as a trade-off between missing you and waking by mistake:
-
-| Cutoff | Heard: quiet | Noisy | False wakes per hour of speech |
-|---|---|---|---|
-| 0.80 | 94% | 78% | 4.1 |
-| 0.90 | 92% | 76% | 2.6 |
-| 0.97 | 89% | 69% | 1.3 |
-| 0.99 | 88% | 63% | 0.9 |
+- On an earlier test (10.8 h speech, 4.1 h household), OK GLaDOS had no false wakes, Hey GLaDOS had one of each kind, and both Okay Nabu models had none.
+- The differences in noise are large. In quiet, and with a few false wakes either way, they are within chance.
+- **Synthetic voices only.** These models also learned from synthetic voices (different ones), which may flatter them. Real voices may give a different picture.
+- Lower the cutoff if it misses you, raise it if it wakes by mistake.
 
 ## Train your own
 
-Needs Linux, [uv](https://docs.astral.sh/uv/), ffmpeg, about 100 GB of disk and 32 GB of memory. No GPU.
-On a 32-thread Ryzen AI Max+ 395 it takes about an hour and a half after the downloads.
+Needs Linux, [uv](https://docs.astral.sh/uv/), ffmpeg, about 250 GB of disk and 64 GB of memory. No GPU.
 
 ```sh
 cd training
-./1_setup.sh    # software and data, about 17 GB
-./2_voices.sh   # 55,000 synthetic clips: change the phrases in here for another wake word
-./3_train.sh    # train, collect what fools the model, train again, test
+./1_setup.sh          # software and data, about 17 GB
+./2_voices.sh         # synthetic clips
+./3_train.sh          # the first kind of model. Its mistakes are used below
+./4_more_data.sh      # about 95 GB more
+./5_prepare.sh        # "Hey" voices, test clips, features
+./6_train_dense.sh    # both phrases, about 40 minutes on a 32-thread Ryzen AI Max+ 395
 ```
 
-Change the phrase in `2_voices.sh`, `prep.py` (test voices) and `evalmodel.py` (test).
-These scripts were tidied up after the model was made and have not been run from start to finish in this form.
+These scripts were tidied up after the models were made and have not been run from start to finish in this form.
 
-What helped, in order:
+What `dense_train.py` does differently from the original trainer:
 
-1. **Collecting mistakes** (`mine.py`): version 1 ran over 100 hours of speech, and the 2,489 moments that fooled it became training data. False wakes on speech went from 8.4 to 2.6 per hour at the same cutoff.
-2. **Look-alike phrases** ("okay, glad you asked", "Hey Jarvis"): 26,700 clips.
-3. **`fast_train.py`**: 2.7 times faster than the original trainer, by preparing batches in parallel. Same training.
+1. **Learns from every moment.** Each clip is scored at about 50 positions instead of one, with the averaging the satellite uses.
+2. **Collects its own mistakes.** Every few minutes it scans the whole library (330 to 460 hours) and trains on what fools it most.
+3. **The layout of Okay Nabu**, which listens to 1.6 seconds of sound.
 
-A third round, with speech running on straight after the wake phrase, was no better.
+It uses PyTorch. `convert.py` copies the weights into microWakeWord, checks that both give the same answers, and makes the ESPHome file.
 
 ## Credits and licences
 
